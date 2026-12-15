@@ -654,6 +654,19 @@ body {
   text-align: right;
 }
 
+/* 오늘의 묵상 질문 */
+.med-question {
+  margin: 10px 14px 0;
+  background: #fff;
+  border: 1px dashed var(--pr);
+  border-radius: 12px;
+  padding: 10px 14px;
+  flex-shrink: 0;
+}
+.med-question-label { font-size: 10px; font-weight: 700; color: var(--pr-dark); margin-bottom: 4px; }
+.med-question-theme { font-weight: 500; opacity: 0.8; }
+.med-question-text { font-size: 13px; color: var(--text); line-height: 1.6; }
+
 /* 말씀 카드 (작게) */
 .med-verse-card {
   margin: 12px 14px 0;
@@ -1781,6 +1794,12 @@ body {
       </div>
     </div>
 
+    <!-- 오늘의 묵상 질문 (verses-365.json) -->
+    <div class="med-question" id="med-question" style="display:none">
+      <div class="med-question-label">💭 오늘의 묵상 질문 <span class="med-question-theme" id="med-question-theme"></span></div>
+      <div class="med-question-text" id="med-question-text"></div>
+    </div>
+
     <!-- 묵상 입력 -->
     <div class="med-section">
       <div class="med-section-header">
@@ -2267,8 +2286,10 @@ function formatVerse(text) {
 var verseText = '여호와는 나의 목자시니 내게 부족함이 없으리로다그가 나를 푸른 풀밭에 누이시며쉴 만한 물 가로 인도하시는도다내 영혼을 소생시키시고자기 이름을 위하여 의의 길로 인도하시는도다.';
 document.getElementById("verse-display").textContent = formatVerse(verseText);
 
-// ===== 오늘의 말씀: verses.json에서 날짜별 말씀 불러오기 =====
-// verses.json은 매일 새벽 노션 "📖 오늘의 QT 말씀" 디비에서 자동으로 만들어집니다.
+// ===== 오늘의 말씀: 날짜별 말씀 불러오기 =====
+// 1순위: verses.json (노션 "📖 오늘의 QT 말씀" 디비에서 만든 파일)에 오늘 날짜 말씀이 있으면 그것
+// 2순위: verses-365.json (365일 말씀표, 개역한글 + 주제 + 묵상 질문)의 오늘 날짜 말씀
+// 3순위: 두 파일을 합쳐 오늘 이전 가장 최근 말씀 → 가장 이른 말씀
 (function loadTodayVerse() {
   // 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
   function todayKST() {
@@ -2324,32 +2345,48 @@ document.getElementById("verse-display").textContent = formatVerse(verseText);
     setHtml("#p-meditation .med-verse-text", htmlText);
 
     setText("#p-feed .fp-sub", "📅 " + longDate + " · " + ref);
+
+    var qBox = document.getElementById("med-question");
+    if (qBox) {
+      if (v.question) {
+        setText("#med-question-text", v.question);
+        setText("#med-question-theme", v.theme ? "· " + v.theme : "");
+        qBox.style.display = "";
+      } else {
+        qBox.style.display = "none";
+      }
+    }
   }
 
-  fetch("/verses.json?t=" + Date.now(), { cache: "no-store" })
-    .then(function(res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
-    .then(function(data) {
-      var list = (data && data.verses) || [];
-      if (!list.length) return;
-      // 1순위: 오늘 날짜 말씀, 2순위: 오늘 이전 가장 최근 말씀, 3순위: 가장 이른 말씀
-      var pick = null;
-      list.forEach(function(v) {
-        if (v.date === today) pick = v;
+  function getList(url) {
+    return fetch(url + "?t=" + Date.now(), { cache: "no-store" })
+      .then(function(res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function(data) { return (data && data.verses) || []; })
+      .catch(function(err) {
+        console.warn("[오늘의 말씀] " + url + " 을(를) 불러오지 못했습니다.", err);
+        return [];
       });
+  }
+
+  Promise.all([getList("/verses.json"), getList("/verses-365.json")])
+    .then(function(lists) {
+      var notion = lists[0], daily = lists[1];
+      var pick = null;
+      notion.forEach(function(v) { if (v.date === today) pick = v; });
+      if (!pick) daily.forEach(function(v) { if (v.date === today) pick = v; });
+      var all = notion.concat(daily);
       if (!pick) {
-        list.forEach(function(v) {
+        all.forEach(function(v) {
           if (v.date < today && (!pick || v.date > pick.date)) pick = v;
         });
       }
       if (!pick) {
-        list.forEach(function(v) {
+        all.forEach(function(v) {
           if (!pick || v.date < pick.date) pick = v;
         });
       }
       if (pick) applyVerse(pick);
-    })
-    .catch(function(err) {
-      console.warn("[오늘의 말씀] verses.json을 불러오지 못해 기본 말씀을 표시합니다.", err);
+      else console.warn("[오늘의 말씀] 말씀 파일이 비어 있어 기본 말씀을 표시합니다.");
     });
 })();
 
